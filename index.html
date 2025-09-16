@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Prolog DFS Visualizer — SWI style (bindings/results)</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#11182c; --muted:#7d8ab0; --ink:#e8eeff; --accent:#7aa2ff;
+    --good:#38d39f; --warn:#ffd166; --bad:#ef476f; --edge:#3a4b7a; --current:#f7b801;
+  }
+  html,body{height:100%; margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif}
+  .app{display:grid; grid-template-rows:auto 1fr; height:100%;}
+  header{display:flex; gap:.75rem; align-items:center; padding:.75rem 1rem; border-bottom:1px solid #1e2745; position:sticky; top:0; background:linear-gradient(180deg, rgba(17,24,44,.9), rgba(17,24,44,.75)); backdrop-filter: blur(6px)}
+  header h1{font-size:16px; margin:0; font-weight:650; letter-spacing:.2px}
+  header .spacer{flex:1}
+  select, button, input[type="range"]{background:#0e1530; color:var(--ink); border:1px solid #223057; border-radius:999px; padding:.4rem .75rem; font:inherit}
+  button{cursor:pointer}
+  button:disabled{opacity:.5; cursor:not-allowed}
+  .pill{padding:.25rem .6rem; border-radius:999px; background:#0e1530; color:var(--muted); border:1px solid #223057}
+  .grid{display:grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1fr) minmax(360px, 1.4fr); gap:12px; padding:12px}
+  .panel{background:var(--panel); border:1px solid #1e2745; border-radius:16px; overflow:hidden; display:flex; flex-direction:column; min-height:0}
+  .panel h2{margin:0; padding:.6rem .9rem; font-size:13px; letter-spacing:.3px; text-transform:uppercase; color:var(--muted); border-bottom:1px solid #1e2745}
+  .code{--lnw:36px; position:relative; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size:13px}
+  .code pre{margin:0; padding:0;}
+  .code .scroller{overflow:auto; padding:.6rem .6rem .8rem .6rem; flex:1}
+  .line{display:flex; gap:.75rem; padding:.05rem .5rem; border-radius:10px; align-items:baseline}
+  .line .ln{display:inline-block; width:var(--lnw); text-align:right; color:#7180b8; user-select:none}
+  .line.current{background:linear-gradient(90deg, rgba(122,162,255,.15), transparent 60%)}
+  .line .src{white-space:pre}
+  .legend{display:flex; gap:.5rem; padding:.5rem .75rem; border-top:1px solid #1e2745; color:var(--muted)}
+  .legend .dot{width:.6rem; height:.6rem; border-radius:999px; display:inline-block; margin-right:.3rem}
+  .trace{font-family: ui-monospace, Menlo, Consolas, monospace; font-size:13px}
+  .trace .scroller{padding:.6rem; overflow:auto; flex:1}
+  .tline{padding:.15rem .4rem; border-radius:8px; display:flex; gap:.45rem; align-items:center}
+  .tline .tag{font-size:11px; padding:.1rem .4rem; border-radius:6px; background:#0e1530; color:var(--muted); border:1px solid #223057}
+  .tline.current{background:linear-gradient(90deg, rgba(247,184,1,.15), transparent)}
+  .tline.Call .tag{color:#c9e3ff}
+  .tline.Exit .tag{color:var(--good)}
+  .tline.Redo .tag{color:var(--warn)}
+  .tline.Fail .tag{color:var(--bad)}
+  /* Bindings/result badges in the trace */
+  .bindings{margin:.25rem 0 .35rem 2.1rem; display:flex; flex-wrap:wrap; gap:.35rem}
+  .binding{font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; padding:.15rem .4rem; border-radius:999px; border:1px solid #223057; background:#0e1530}
+  .binding .var{color:#9cc4ff}
+  .binding .eq{opacity:.6; padding:0 .25rem}
+  .binding .val{color:#ffd166}
+  .resultpill{margin:.35rem 0 .4rem 2.1rem; display:inline-flex; align-items:center; gap:.5rem; padding:.25rem .55rem; border-radius:10px; background:rgba(56,211,159,.12); border:1px solid rgba(56,211,159,.35);}
+  .resultpill .title{font-size:12px; color:var(--good); text-transform:uppercase; letter-spacing:.3px}
+  .tree{position:relative}
+  .tree .scroller{flex:1; overflow:auto;}
+  svg{width:100%; height:100%; min-height:420px; background:radial-gradient(1200px 700px at 30% -10%, rgba(122,162,255,.08), rgba(0,0,0,0));}
+  .edge{stroke:var(--edge); stroke-width:2; fill:none}
+  .edge.visited{stroke:#8aa2ff}
+  .edge.failed{stroke:var(--bad); stroke-dasharray:4 4}
+  .edge.current{stroke:var(--current); stroke-width:3}
+  .node circle{fill:#0e1530; stroke:#2a3b6e; stroke-width:2}
+  .node text{fill:var(--ink); font:12px ui-monospace, Menlo, Consolas, monospace}
+  .node.current circle{stroke:var(--current); stroke-width:3}
+  .node.succeeded circle{stroke:var(--good)}
+  .node.failed circle{stroke:var(--bad)}
+  .controls{display:flex; gap:.5rem; align-items:center}
+  .kbd{font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; padding:.1rem .35rem; border:1px solid #223057; border-bottom-width:3px; border-radius:6px; background:#0e1530; color:#b9c7f8}
+  footer{padding:.5rem .9rem; color:var(--muted); border-top:1px solid #1e2745}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Prolog Depth‑First Search Visualizer</h1>
+    <!-- <span class="pill">SWI‑Prolog style trace (Call/Exit/Redo/Fail) + bindings</span> -->
+    <div class="spacer"></div>
+    <label>Scenario&nbsp;
+      <select id="scenarioPick"></select>
+    </label>
+    <div class="controls">
+      <button id="btnBack" title="Step back (←)">⟵ Back</button>
+      <button id="btnStep" title="Step forward (→)">⟶ Step</button>
+      <button id="btnPlay" title="Space">▶ Play</button>
+      <button id="btnPause" disabled>⏸ Pause</button>
+      <label style="display:flex;gap:.4rem;align-items:center">Speed <input id="speed" type="range" min="200" max="1800" value="900" step="100"/></label>
+      <button id="btnReset">Reset</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel code" id="codePanel">
+      <h2>Program</h2>
+      <div class="scroller"><pre id="codePre"></pre></div>
+      <div class="legend">
+        <span><span class="dot" style="background:rgba(122,162,255,.6)"></span>Current clause</span>
+      </div>
+    </section>
+
+    <section class="panel trace" id="tracePanel">
+      <h2>SWI‑Prolog Debug Trace (simulated)</h2>
+      <div class="scroller" id="traceScroller"></div>
+      <footer>
+        Hints: use <span class="kbd">→</span> to step, <span class="kbd">←</span> to back, <span class="kbd">Space</span> to play/pause.
+      </footer>
+    </section>
+
+    <section class="panel tree" id="treePanel">
+      <h2>Search Tree</h2>
+      <div class="scroller">
+        <svg id="treeSvg" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMin slice"></svg>
+      </div>
+      <div class="legend">
+        <span><span class="dot" style="background:#8aa2ff"></span>Visited</span>
+        <span><span class="dot" style="background:#f7b801"></span>Current</span>
+        <span><span class="dot" style="background:#38d39f"></span>Success</span>
+        <span><span class="dot" style="background:#ef476f"></span>Fail</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+// --- Scenario definitions ----------------------------------------------------
+// A step is { lineIdx, traceIdx, current?, visit?, success?, fail?, bind? }
+// where `bind` is an optional mapping of variable→value to show in the trace.
+
+const SCENARIOS = {
+  grandparent: {
+    title: "grandparent/2 with backtracking",
+    goal: "?- grandparent(alice, Z).",
+    code: [
+      "% Facts", 
+      "parent(alice,bob).",
+      "parent(bob,carol).",
+      "parent(bob,dave).",
+      "male(bob).",
+      "female(alice).",
+      "female(carol).",
+      "male(dave).",
+      "",
+      "% Rules",
+      "grandparent(X,Z) :- parent(X,Y), parent(Y,Z).",
+      "sibling(X,Y) :- parent(P,X), parent(P,Y), X \\= Y."
+    ],
+    trace: [
+      {kind:"Call", msg:"grandparent(alice, Z)"},
+      {kind:"Call", msg:"parent(alice, Y)"},
+      {kind:"Exit", msg:"parent(alice, bob)"},
+      {kind:"Call", msg:"parent(bob, Z)"},
+      {kind:"Exit", msg:"parent(bob, carol)"},
+      {kind:"Exit", msg:"grandparent(alice, carol)"},
+      {kind:"Redo", msg:"parent(bob, Z)"},
+      {kind:"Exit", msg:"parent(bob, dave)"},
+      {kind:"Exit", msg:"grandparent(alice, dave)"},
+      //{kind:"Redo", msg:"grandparent(alice, Z)"},
+      //{kind:"Redo", msg:"parent(alice, Y)"},
+      //{kind:"Fail", msg:"parent(alice, Y)"},
+      //{kind:"Fail", msg:"grandparent(alice, Z)"}
+    ],
+    tree: {
+      id:"g", label:"grandparent(alice,Z)", children:[
+        { id:"pXY", label:"parent(alice,Y)", children:[
+          { id:"Y=bob", label:"Y=bob", children:[
+            { id:"pYZ", label:"parent(bob,Z)", children:[
+              { id:"Z=carol", label:"Z=carol" },
+              { id:"Z=dave", label:"Z=dave" }
+            ]}
+          ]}
+        ]}
+      ]
+    },
+    steps: [
+      S("Call grandparent", 11, 0, {current:"g"}),
+      S("Call parent(alice,Y)", 1, 1, {current:"pXY"}),
+      S("Exit parent(alice,bob)", 1, 2, {visit:["pXY"], current:"Y=bob", success:["pXY","Y=bob"], bind:{Y:"bob"}}),
+      S("Call parent(bob,Z)", 2, 3, {current:"pYZ", visit:["pYZ"], bind:{Y:"bob"}}),
+      S("Exit Z=carol", 2, 4, {current:"Z=carol", success:["pYZ","Z=carol"], bind:{Y:"bob", Z:"carol"}}),
+      S("Exit grandparent carol", 11, 5, {current:"g", success:["g"], bind:{Z:"carol"}}),
+      S("Redo parent(bob,Z)", 2, 6, {current:"pYZ", visit:["pYZ"], bind:{Y:"bob"}}),
+      S("Exit Z=dave", 3, 7, {current:"Z=dave", success:["pYZ","Z=dave"], bind:{Y:"bob", Z:"dave"}}),
+      S("Exit grandparent dave", 11, 8, {current:"g", success:["g"], bind:{Z:"dave"}}),
+      //S("Redo grandparent", 11, 9, {current:"g"}),
+      //S("Redo parent(alice,Y)", 1, 10, {current:"pXY"}),
+      //S("Fail parent(alice,Y)", 1, 11, {fail:["pXY"], current:"pXY"}),
+      //S("Fail grandparent", 11, 12, {fail:["g"], current:"g"}),
+    ]
+  },
+
+  sibling: {
+    title: "sibling/2 with inequality",
+    goal: "?- sibling(carol, S).",
+    code: [
+      "% Facts", 
+      "parent(alice,bob).",
+      "parent(bob,carol).",
+      "parent(bob,dave).",
+      "male(bob).",
+      "female(alice).",
+      "female(carol).",
+      "male(dave).",
+      "",
+      "% Rules",
+      "grandparent(X,Z) :- parent(X,Y), parent(Y,Z).",
+      "sibling(X,Y) :- parent(P,X), parent(P,Y), X \\= Y."
+    ],
+    trace: [
+      {kind:"Call", msg:"sibling(carol, S)"},
+      {kind:"Call", msg:"parent(P, carol)"},
+      {kind:"Exit", msg:"parent(bob, carol)"},
+      {kind:"Call", msg:"parent(bob, S)"},
+      {kind:"Exit", msg:"parent(bob, carol)"},
+      {kind:"Call", msg:"carol \\\\= S"},
+      {kind:"Fail", msg:"carol \\\\= carol"},
+      {kind:"Redo", msg:"parent(bob, S)"},
+      {kind:"Exit", msg:"parent(bob, dave)"},
+      {kind:"Call", msg:"carol \\\\= dave"},
+      {kind:"Exit", msg:"carol \\\\= dave"},
+      {kind:"Exit", msg:"sibling(carol, dave)"},
+      {kind:"Redo", msg:"sibling(carol, S)"},
+      {kind:"Fail", msg:"sibling(carol, S)"}
+    ],
+    tree: {
+      id:"s", label:"sibling(carol,S)", children:[
+        {id:"p1", label:"parent(P,carol)", children:[
+          {id:"P=bob", label:"P=bob", children:[
+            {id:"p2", label:"parent(bob,S)", children:[
+              {id:"S=carol", label:"S=carol", children:[{id:"ineq1", label:"carol \\\\= carol"}]},
+              {id:"S=dave", label:"S=dave", children:[{id:"ineq2", label:"carol \\\\= dave"}]}
+            ]}
+          ]}
+        ]}
+      ]
+    },
+    steps: [
+      S("Call sibling", 12, 0, {current:"s"}),
+      S("Call parent(P,carol)", 2, 1, {current:"p1"}),
+      S("Exit parent(bob,carol)", 2, 2, {success:["p1","P=bob"], current:"P=bob", bind:{P:"bob"}}),
+      S("Call parent(bob,S)", 3, 3, {current:"p2", bind:{P:"bob"}}),
+      S("Exit S=carol", 2, 4, {success:["p2","S=carol"], current:"S=carol", bind:{P:"bob", S:"carol"}}),,
+      S("Call ineq1", 12, 5, {current:"ineq1", bind:{P:"bob", S:"carol"}}),
+      S("Fail ineq1", 12, 6, {fail:["ineq1","S=carol"], current:"ineq1", bind:{P:"bob", S:"carol"}}),
+      S("Redo parent(bob,S)", 3, 7, {current:"p2", bind:{P:"bob"}}),
+      S("Exit S=dave", 3, 8, {success:["p2","S=dave"], current:"S=dave", bind:{P:"bob", S:"dave"}}),
+      S("Call ineq2", 12, 9, {current:"ineq2", bind:{P:"bob", S:"dave"}}),
+      S("Exit ineq2", 12, 10, {success:["ineq2"] , current:"ineq2", bind:{P:"bob", S:"dave"}}),
+      S("Exit sibling", 12, 11, {success:["s"], current:"s", bind:{S:"dave"}}),
+      S("Redo sibling", 12, 12, {current:"s"}),
+      S("Fail sibling", 12, 13, {fail:["s"], current:"s"}),
+    ]
+  }
+};
+
+function S(label, codeLineIdx, traceIdx, {current=null, visit=[], success=[], fail=[], bind=null}={}){
+  return {label, lineIdx: codeLineIdx, traceIdx, current, visit, success, fail, bind};
+}
+
+// --- UI state & rendering ----------------------------------------------------
+let state = {
+  scenarioKey: 'grandparent',
+  step: -1,
+  timer: null,
+  speedMs: 900,
+};
+
+// Populate scenario picker
+const pick = document.getElementById('scenarioPick');
+for (const [key, sc] of Object.entries(SCENARIOS)){
+  const opt = document.createElement('option');
+  opt.value = key; opt.textContent = `${sc.title}  •  ${sc.goal}`;
+  pick.appendChild(opt);
+}
+
+// DOM refs
+const codePre = document.getElementById('codePre');
+const traceScroller = document.getElementById('traceScroller');
+const treeSvg = document.getElementById('treeSvg');
+
+// Controls
+const btnBack = document.getElementById('btnBack');
+const btnStep = document.getElementById('btnStep');
+const btnPlay = document.getElementById('btnPlay');
+const btnPause = document.getElementById('btnPause');
+const btnReset = document.getElementById('btnReset');
+const speed = document.getElementById('speed');
+
+pick.addEventListener('change', () => { state.scenarioKey = pick.value; reset(true); });
+btnBack.addEventListener('click', () => stepBy(-1));
+btnStep.addEventListener('click', () => stepBy(+1));
+btnPlay.addEventListener('click', play);
+btnPause.addEventListener('click', pause);
+btnReset.addEventListener('click', () => reset(false));
+speed.addEventListener('input', () => { state.speedMs = Number(speed.value); if (state.timer){ play(); } });
+
+window.addEventListener('keydown', (e)=>{
+  if (e.target.matches('input, textarea')) return;
+  if (e.key === 'ArrowRight'){ stepBy(+1); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft'){ stepBy(-1); e.preventDefault(); }
+  else if (e.code === 'Space'){ if (state.timer) pause(); else play(); e.preventDefault(); }
+});
+
+function play(){
+  pause();
+  btnPlay.disabled = true; btnPause.disabled = false;
+  state.timer = setInterval(()=>{
+    const finished = state.step >= currentScenario().steps.length - 1;
+    if (finished) { pause(); return; }
+    stepBy(+1);
+  }, state.speedMs);
+}
+function pause(){
+  btnPlay.disabled = false; btnPause.disabled = true;
+  if (state.timer){ clearInterval(state.timer); state.timer = null; }
+}
+
+function currentScenario(){ return SCENARIOS[state.scenarioKey]; }
+
+function oldreset(keepScenario){
+  pause();
+  if (!keepScenario){ pick.value = state.scenarioKey; }
+  state.step = -1;
+  renderProgram();
+  renderTrace();
+  renderTree();
+  updateButtons();
+}
+
+
+function reset(keepScenario){
+  pause();
+  if (!keepScenario){ pick.value = state.scenarioKey; }
+  state.step = 0;          // start at the goal step (no more -1)
+  renderProgram();         // no need for the initial=true flag
+  renderTrace();
+  renderTree();
+  updateButtons();
+}
+
+
+function stepBy(delta){
+  const sc = currentScenario();
+  const next = Math.max(-1, Math.min(sc.steps.length-1, state.step + delta));
+  if (next === state.step) return;
+  state.step = next;
+  renderProgram();
+  renderTrace();
+  renderTree();
+  updateButtons();
+}
+
+function updateButtons(){
+  const sc = currentScenario();
+  btnBack.disabled = state.step <= -1;
+  btnStep.disabled = state.step >= sc.steps.length - 1;
+}
+
+// --- Render: Program ---------------------------------------------------------
+function renderProgram(){
+  const {code, steps} = currentScenario();
+  const curLine = state.step >= 0 ? steps[state.step].lineIdx : -1;
+  codePre.innerHTML = code.map((src, i)=>{
+    const cls = (i === curLine) ? 'line current' : 'line';
+    return `<div class="${cls}"><span class="ln">${i.toString().padStart(2,'0')}</span><span class="src">${escapeHtml(src)}</span></div>`;
+  }).join('');
+  if (curLine >= 0){
+    const node = codePre.querySelectorAll('.line')[curLine];
+    node?.scrollIntoView({block:'center'});
+  }
+}
+
+// --- Render: Trace (with bindings & result) ---------------------------------
+function renderTrace(){
+  const {trace, steps} = currentScenario();
+  const upto = state.step >= 0 ? steps[state.step].traceIdx : -1;
+  let html = '';
+  for (let i=0; i<=upto && i<trace.length; i++){
+    const t = trace[i];
+    const isCurrent = i === upto;
+    html += `<div class="tline ${t.kind} ${isCurrent?'current':''}"><span class="tag">${t.kind}</span> <code>${escapeHtml(t.msg)}</code></div>`;
+    if (isCurrent && state.step >= 0){
+      const step = steps[state.step];
+      if (step.bind){
+        html += `<div class="bindings">` + Object.entries(step.bind).map(([v, val])=>
+          `<span class="binding"><span class="var">${escapeHtml(v)}</span><span class="eq">=</span><span class="val">${escapeHtml(String(val))}</span></span>`
+        ).join('') + `</div>`;
+      }
+      const topGoal = trace[0]?.msg.split('(')[0] || '';
+      if (t.kind === 'Exit' && t.msg.startsWith(topGoal) && step.bind && Object.keys(step.bind).length){
+        const pairs = Object.entries(step.bind).map(([k,v])=>`${k} = ${v}`).join(', ');
+        html += `<div class="resultpill"><span class="title">Result</span><code>${escapeHtml(pairs)}</code></div>`;
+      }
+    }
+  }
+  traceScroller.innerHTML = html;
+  traceScroller.scrollTop = traceScroller.scrollHeight;
+}
+
+// --- Render: Tree ------------------------------------------------------------
+function renderTree(){
+  const sc = currentScenario();
+  const layout = layoutTree(sc.tree);
+  const step = state.step >= 0 ? sc.steps[state.step] : null;
+  const nodeState = new Map();
+  if (step){
+    (step.visit||[]).forEach(id=> nodeState.set(id, 'visited'));
+    (step.success||[]).forEach(id=> nodeState.set(id, 'succeeded'));
+    (step.fail||[]).forEach(id=> nodeState.set(id, 'failed'));
+    if (step.current) nodeState.set(step.current, 'current');
+  }
+  let svg = '';
+  for (const e of layout.edges){
+    const cls = `edge`;
+    svg += `<path class="${cls}" d="M ${e.x1} ${e.y1} C ${e.cx1} ${e.cy1}, ${e.cx2} ${e.cy2}, ${e.x2} ${e.y2}" />`;
+  }
+  for (const n of layout.nodes){
+    const st = nodeState.get(n.id) || '';
+    svg += `<g class="node ${st}" transform="translate(${n.x},${n.y})">
+      <circle r="18"/>
+      <text text-anchor="middle" dy=".35em">${escapeHtml(shorten(n.label, 22))}</text>
+      <title>${escapeHtml(n.label)}</title>
+    </g>`;
+  }
+  treeSvg.innerHTML = svg;
+}
+
+// Simple tidy-tree layout
+function layoutTree(root){
+  const nodes = []; const edges = [];
+  const levels = new Map();
+  function dfs(node, depth){
+    levels.set(depth, (levels.get(depth)||[]).concat([node]));
+    node.children = node.children||[];
+    node._depth = depth;
+    node._id = node.id;
+    nodes.push(node);
+    for (const ch of node.children){
+      edges.push({id: node.id+"->"+ch.id, from:node.id, to:ch.id});
+      dfs(ch, depth+1);
+    }
+  }
+  dfs(JSON.parse(JSON.stringify(root)), 0);
+  const H = 120; const W = 220;
+  const byDepth = Array.from(levels.entries()).sort((a,b)=>a[0]-b[0]);
+  const levelWidths = byDepth.map(([d,arr])=>arr.length);
+  const maxWidth = Math.max(...levelWidths);
+  const widthPx = Math.max(800, maxWidth*W);
+  const center = widthPx/2;
+  const xMap = new Map();
+  for (const [d, arr] of byDepth){
+    const n = arr.length; const rowW = (n-1)*W; const start = center - rowW/2;
+    arr.forEach((node, i)=> xMap.set(node.id, start + i*W));
+  }
+  const nodePos = nodes.map(n=>({id:n.id, label:n.label, x:xMap.get(n.id), y:80 + n._depth*H}));
+  const posById = new Map(nodePos.map(o=>[o.id,o]));
+  const edgePos = edges.map(e=>{
+    const a=posById.get(e.from), b=posById.get(e.to);
+    const cx1 = a.x, cy1 = (a.y+b.y)/2; const cx2 = b.x, cy2 = cy1;
+    return {id:e.id, from:e.from,to:e.to, x1:a.x,y1:a.y+18, x2:b.x,y2:b.y-18, cx1,cy1,cx2,cy2};
+  });
+  return {nodes: nodePos, edges: edgePos, width: widthPx, height: (byDepth.length+1)*H};
+}
+
+// --- helpers -----------------------------------------------------------------
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+function shorten(s, n){ return s.length>n ? s.slice(0,n-1)+'…' : s; }
+
+// Init
+reset(true);
+</script>
+</body>
+</html>
